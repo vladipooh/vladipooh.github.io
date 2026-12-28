@@ -1,0 +1,59 @@
+name: Update YouTube video list
+
+on:
+  schedule:
+    - cron: '23 11 * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/update-videos.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch channel RSS feed and build videos.json
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request, xml.etree.ElementTree as ET
+          FEED = 'https://www.youtube.com/feeds/videos.xml?channel_id=UC58QgysOyqYk4Uhc_rwXgpw'
+          NS = {'a': 'http://www.w3.org/2005/Atom',
+                'yt': 'http://www.youtube.com/xml/schemas/2015',
+                'm': 'http://search.yahoo.com/mrss/'}
+          req = urllib.request.Request(FEED, headers={'User-Agent': 'Mozilla/5.0'})
+          root = ET.fromstring(urllib.request.urlopen(req, timeout=30).read())
+          fresh = []
+          for en in root.findall('a:entry', NS):
+              grp = en.find('m:group', NS)
+              desc = grp.findtext('m:description', '', NS) if grp is not None else ''
+              fresh.append({'id': en.findtext('yt:videoId', '', NS),
+                            'title': en.findtext('a:title', '', NS),
+                            'published': en.findtext('a:published', '', NS),
+                            'description': desc})
+          merged = {v['id']: v for v in fresh if v['id']}
+          if os.path.exists('videos.json'):
+              try:
+                  for v in json.load(open('videos.json', encoding='utf-8')):
+                      merged.setdefault(v['id'], v)
+              except Exception:
+                  pass
+          videos = sorted(merged.values(), key=lambda v: v['published'], reverse=True)[:21]
+          with open('videos.json', 'w', encoding='utf-8') as f:
+              json.dump(videos, f, ensure_ascii=False, indent=1)
+          print('videos:', len(videos))
+          PYEOF
+      - name: Commit if changed
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add videos.json
+          if git diff --cached --quiet; then
+            echo 'No changes'
+          else
+            git commit -m 'Update YouTube video list'
+            git push
+          fi
