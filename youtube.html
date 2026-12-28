@@ -117,52 +117,33 @@
     <script>
         (function () {
             const channelId = 'UC58QgysOyqYk4Uhc_rwXgpw';
-            const feedUrl = 'https://www.youtube.com/feeds/videos.xml?channel_id=' + 'UC58QgysOyqYk4Uhc_rwXgpw';
-            const proxies = [
-                u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
-                u => 'https://corsproxy.io/?' + encodeURIComponent(u)
-            ];
             const container = document.getElementById('rss-feed');
             const esc = s => String(s).replace(/[&<>"']/g, c => ({
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
             }[c]));
 
-            async function getXml() {
-                for (const p of proxies) {
-                    try {
-                        const r = await fetch(p(feedUrl));
-                        if (r.ok) return await r.text();
-                    } catch (e) { /* try next proxy */ }
-                }
-                throw new Error('All proxies failed');
-            }
-
-            function render(xmlText) {
-                const xml = new DOMParser().parseFromString(xmlText, 'text/xml');
-                const entries = Array.from(xml.getElementsByTagName('entry')).slice(0, 21);
-                container.innerHTML = entries.map(en => {
-                    const get = (tag) => (en.getElementsByTagName(tag)[0] || {}).textContent || '';
-                    const id = get('yt:videoId');
-                    const title = get('title');
-                    const published = get('published');
-                    const desc = get('media:description');
-                    const link = 'https://www.youtube.com/watch?v=' + id;
-                    const thumb = 'https://i.ytimg.com/vi/' + id + '/mqdefault.jpg';
+            function render(videos) {
+                container.innerHTML = videos.slice(0, 21).map(v => {
+                    const link = 'https://www.youtube.com/watch?v=' + v.id;
+                    const thumb = 'https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg';
                     return `<div class="col-lg-4 mb-5">
                         <div class="position-relative mb-4">
-                            <img class="img-fluid rounded w-100" src="${thumb}" alt="${esc(title)} Thumbnail" loading="lazy">
+                            <img class="img-fluid rounded w-100" src="${thumb}" alt="${esc(v.title)} Thumbnail" loading="lazy">
                         </div>
-                        <h3 class="mb-4"><a href="${link}" target="_blank" rel="noopener">${esc(title)}</a></h3>
-                        <p>Published on: ${new Date(published).toDateString()}</p>
-                        <p>Description: ${esc(desc.slice(0, 50))}...</p>
+                        <h3 class="mb-4"><a href="${link}" target="_blank" rel="noopener">${esc(v.title)}</a></h3>
+                        <p>Published on: ${new Date(v.published).toDateString()}</p>
+                        <p>Description: ${esc((v.description || '').slice(0, 50))}...</p>
                     </div>`;
                 }).join('');
             }
 
-            getXml().then(render).catch(err => {
-                console.error('Error fetching data:', err);
-                container.innerHTML = '<p class="col-12">Unable to load videos. <a href="https://www.youtube.com/channel/' + channelId + '" target="_blank">Open YouTube channel</a></p>';
-            });
+            fetch('videos.json', { cache: 'no-cache' })
+                .then(r => { if (!r.ok) throw new Error('videos.json load failed'); return r.json(); })
+                .then(render)
+                .catch(err => {
+                    console.error('Error fetching data:', err);
+                    container.innerHTML = '<p class="col-12">Unable to load videos. <a href="https://www.youtube.com/channel/' + channelId + '" target="_blank">Open YouTube channel</a></p>';
+                });
         })();
         </script>
 
